@@ -1,0 +1,1211 @@
+# SmartPay – Payroll & Attendance Management System for a Mid-Sized IT Company
+
+**DBMS Capstone Project Report** · Vishal Kumar Jha · Roll No. 2501730124 · B.Tech Computer Science and Engineering · November 2026
+
+> **Before you submit:** replace every [text in square brackets] with your own details (college, guide, session, dates). This report contains no screenshots; Section 19 lists the exact screenshots to take from your own running copy of the application. Every result quoted here comes from an actual run of the delivered code; nothing has been invented. Delete this note before submission.
+
+---
+
+## 1. Cover Page
+
+**[Name of College / University]**
+
+**Department of Computer Science and Engineering**
+
+**DBMS CAPSTONE PROJECT REPORT**
+
+**SmartPay – Payroll & Attendance Management System for a Mid-Sized IT Company**
+
+| | |
+|---|---|
+| **Submitted by** | Vishal Kumar Jha , Manas Jain |
+| **Roll number** | 2501730124,2501730074 |
+| **Programme** | B.Tech Computer Science and Engineering |
+| **Course** | Database Management Systems (Capstone) [course code] |
+| **Academic session** | [session] |
+| **Project guide** | [name and designation] |
+| **Date of submission** | [date] |
+| **Technologies** | MySQL 8.0, Python Flask, HTML5, CSS3, Bootstrap 5, JavaScript, MySQL Connector |
+
+---
+
+## 2. Certificate
+
+This is to certify that the project report entitled **SmartPay – Payroll & Attendance Management System for a Mid-Sized IT Company** is the bonafide work of **Vishal Kumar Jha (Roll No. 2501730124)**, a student of B.Tech Computer Science and Engineering at [Name of College / University], carried out in partial fulfilment of the requirements of the course Database Management Systems during the academic session [session].
+
+The work described in this report is the student's own and has not been submitted to any other university or institute for the award of any degree or diploma.
+
+| | | |
+|---|---|---|
+| **Project Guide**<br><br>[Name, designation]<br>Signature: ____________ | **Head of Department**<br><br>[Name]<br>Signature: ____________ | **External Examiner**<br><br>[Name, institution]<br>Signature: ____________ |
+
+Place: [place]  ·  Date: [date]
+
+---
+
+## 3. Acknowledgement
+
+I would like to thank my project guide, [name], for guidance, regular feedback and encouragement throughout this project. I am grateful to the Head of the Department, [name], and to all the faculty members of the Department of Computer Science and Engineering for the knowledge of database systems that made this work possible.
+
+I also thank my family and friends for their support, and the open-source communities behind MySQL, Python, Flask, Bootstrap and Chart.js, whose documentation and tools were used in this project.
+
+[If your college requires it, add a sentence stating that an AI assistant (Claude, by Anthropic) was used to help design, write and test parts of the project, and describe how you checked and understood its output.]
+
+---
+
+## 4. Abstract
+
+Payroll and attendance are among the most error-prone tasks in a growing IT company. When they are kept in spreadsheets, the same attendance day can be entered twice, leave dates can overlap, old salary values are overwritten, and anyone who has the file can see everybody's pay. SmartPay is a database-centred web application that removes these problems.
+
+The system is built on **one centralized MySQL 8.0 database** of seven tables (Department, Employee, User_Login, Salary, Leave_Request, Attendance and Payroll) designed up to the third normal form. Business rules are placed inside the database itself: 31 CHECK constraints, 12 unique constraints, 14 foreign keys, 12 triggers, 4 functions and 18 stored procedures. Salary history is kept with effective dates, duplicate attendance and duplicate monthly payroll are impossible, and monthly payroll is generated inside a transaction, so it either completes fully or not at all.
+
+A Flask web application with a Bootstrap 5 interface offers two roles: **HR/Admin** with full access and **Employee** with access only to their own records. Security uses salted password hashes, CSRF tokens, parameterized queries and three MySQL accounts with least-privilege grants. The project was tested at two levels: 60 database-level tests and 55 application tests, all of which passed. On a benchmark copy with 191,200 attendance rows, one covering index made the monthly attendance query about 24 times faster (237 ms to 10 ms).
+
+**Keywords:** DBMS, MySQL, normalization, stored procedures, triggers, transactions, indexing, role-based access control, Flask, payroll.
+
+---
+
+## 5. Introduction
+
+### 5.1 Background
+
+Every company must record when its employees work, approve their leave and pay them correctly every month. In a mid-sized IT company (roughly 50 to 500 people) this involves several departments, different salary structures, monthly income tax and provident fund deductions, and many leave requests. A database management system (DBMS) is the natural tool for this work: it stores each fact once, checks every rule in one place, serves many users at the same time and protects the data.
+
+### 5.2 About SmartPay
+
+SmartPay manages the full monthly cycle: employees are recorded, their attendance is captured, leave is requested and approved, salary structures are maintained with history, payroll is generated, and payslips and reports are produced. HR/Admin users manage everything; employees see only their own information.
+
+### 5.3 The five phases
+
+The project was developed in five phases that all use the same single database. The structure created in Phase 1 was never changed in later phases.
+
+| Phase | Theme | Main results |
+|---|---|---|
+| 1 | Data modeling | ER diagram, normalization, functional dependencies, 7-table schema (`schema.sql`) |
+| 2 | Procedural implementation | Sample data, 5 required procedures, 2 required functions, 5 required triggers |
+| 3 | SQL reports and optimization | 8 reports, 3 indexes, EXPLAIN ANALYZE comparison |
+| 4 | Security and testing | Roles, users, least-privilege grants, transactions, 60 tests |
+| 5 | Integration and UI | Flask application, 33 protected routes, 55 tests, documentation |
+
+### 5.4 Organisation of the report
+
+Sections 6 to 8 state the problem, objectives and requirements. Sections 9 to 14 describe the architecture, ER model, normalization, schema and the SQL implementation. Sections 15 to 17 cover reports and optimization, security, and transactions. Section 18 presents the test results, Section 19 the screenshots list, and Sections 20 to 22 the conclusion, future scope and references. Appendix A contains 30 viva questions with answers.
+
+---
+
+## 6. Problem Statement
+
+A mid-sized IT company needs a reliable system to record attendance and leave and to calculate monthly salary. Manual or spreadsheet-based methods cause the following problems:
+
+- **Duplicate and inconsistent data:** the same attendance day or the same month's payroll can be entered twice.
+- **Invalid data:** a check-out time earlier than the check-in time, a negative salary, or deductions larger than the gross salary.
+- **Conflicting leave:** overlapping leave dates and leave beyond the yearly quota.
+- **Lost history:** when a salary is revised, the old value is overwritten, so past payslips cannot be explained.
+- **Calculation errors:** loss-of-pay days, tax and provident fund are calculated by hand each month.
+- **No access control:** every user of a shared file can see everyone's salary, and employees can change data they should only read.
+
+The project therefore has to design a normalized database, enforce the business rules inside it, provide secure role-based access (HR/Admin with full access, Employee with access only to their own records), and offer a usable web interface, all on a single centralized database.
+
+---
+
+## 7. Objectives
+
+1. Design a normalized relational database (up to 3NF) for employees, departments, attendance, leave, salary, payroll and user logins.
+2. Keep salary history using effective dates, and prevent duplicate attendance and duplicate payroll for the same month.
+3. Implement business logic in the database with stored procedures, stored functions and triggers, including proper exception handling and SQLSTATE codes.
+4. Generate monthly payroll with gross salary, loss of pay, tax, provident fund and net salary, as one atomic transaction.
+5. Write SQL reports using joins, grouping, HAVING, subqueries, window functions and date functions.
+6. Improve performance with justified indexes and prove the effect with EXPLAIN and EXPLAIN ANALYZE.
+7. Implement role-based access control with MySQL roles, users and least-privilege grants.
+8. Protect the system against SQL injection, weak password storage, CSRF and unauthorized access to other employees' records.
+9. Demonstrate transactions with START TRANSACTION, COMMIT, ROLLBACK and SAVEPOINT.
+10. Build a responsive Flask and Bootstrap web application for HR/Admin and Employee users on top of the same database.
+11. Test valid, invalid and boundary cases and report the results honestly.
+
+---
+
+## 8. Hardware and Software Requirements
+
+### 8.1 Software used in development and testing
+
+| Component | Version used | Purpose |
+|---|---|---|
+| Operating system | Ubuntu 24.04 (Linux) | Development and testing |
+| MySQL Server | 8.0.46 | Database (8.0.16 or newer is required so that CHECK constraints are enforced) |
+| Python | 3.12.3 | Application language (3.10 or newer is supported) |
+| Flask | 3.1.3 | Web framework |
+| Werkzeug | 3.1.9 | Routing and password hashing |
+| Flask-WTF | 1.3.0 | CSRF protection |
+| mysql-connector-python | 26.10.0 | MySQL driver with connection pooling and bound parameters |
+| python-dotenv | 1.2.4 | Reads settings from a `.env` file |
+| Jinja2 | 3.1.6 | HTML templates |
+| pytest | 9.2.0 | Automated tests |
+| Bootstrap / Bootstrap Icons | 5.3.3 / 1.11.3 | Responsive layout and icons (loaded from a CDN) |
+| Chart.js | 4.4.3 | Dashboard charts (loaded from a CDN) |
+| HTML5, CSS3, JavaScript | – | User interface, client-side validation |
+
+### 8.2 Hardware
+
+The application is light. The following values are **recommendations**, not measured limits.
+
+| Item | Server / development PC | Client (user) |
+|---|---|---|
+| Processor | Dual-core or better | Any modern processor |
+| Memory | 4 GB RAM or more | 2 GB or more |
+| Disk space | 1 GB free (database, code, logs) | – |
+| Network | Needed by the browser for the CDN files (Bootstrap, Chart.js) | Internet access |
+| Browser | – | Current Chrome, Edge, Firefox or Safari |
+
+---
+
+## 9. System Architecture
+
+### 9.1 Three-tier design
+
+SmartPay has three tiers. The **browser** shows pages and does simple input checks. The **Flask application** handles sessions, roles, validation and all requests. The **MySQL database** stores the data and enforces the final rules with constraints, triggers, procedures and privileges.
+
+```mermaid
+flowchart LR
+    B[Browser<br/>HTML5, CSS3, Bootstrap 5, JavaScript] -->|HTTP + session cookie + CSRF token| F
+    subgraph F[Flask application]
+      A[auth blueprint<br/>login, logout, password]
+      H[hr blueprint<br/>HR_ADMIN only]
+      E[employee blueprint<br/>signed-in users]
+      D[db.py<br/>parameterized queries<br/>3 connection pools]
+      A --> D
+      H --> D
+      E --> D
+    end
+    D -->|smartpay_auth<br/>2 login procedures| M
+    D -->|smartpay_hr<br/>reports, CRUD, 3 write procedures| M
+    D -->|smartpay_emp<br/>8 self-service procedures only| M
+    subgraph M[MySQL 8.0 database: smartpay]
+      T[(7 tables + indexes)]
+      P[Procedures and functions]
+      R[Triggers and CHECK constraints]
+    end
+```
+
+### 9.2 Three layers of protection
+
+| Layer | What it enforces | Why it matters |
+|---|---|---|
+| Browser | HTML5 validation, menus that depend on the role | Convenience only; can be bypassed |
+| Flask | Sign-in, role check on every route, ownership, server-side validation, CSRF, safe error messages | Stops invalid or unauthorized requests |
+| MySQL | Constraints, triggers, procedures, transactions, three least-privilege accounts | Final safety net if the application has a bug |
+
+### 9.3 Modules
+
+| Module | What it does | Main files |
+|---|---|---|
+| Authentication | Login, logout, password change, lock after 5 failures, redirect by role | `routes/auth.py` |
+| Department and employee management | Employee CRUD (delete means deactivate), departments, sign-in accounts | `routes/hr.py` |
+| Attendance | Add and edit daily records, late flag, filters | `routes/hr.py`, `triggers.sql` |
+| Leave | Apply, approve or reject, quota, overlap and self-approval rules | `Approve_Leave`, `routes/employee.py` |
+| Salary structure | Components with effective-dated history | `Update_Salary` |
+| Payroll | Atomic monthly generation, mark as paid, payslips | `Generate_Payroll` |
+| Reports | Eight SQL reports with CSV export | `utils/reports.py` |
+| Security | Roles, grants, hashing, CSRF, safe errors | `security.sql`, `utils/` |
+
+### 9.4 Main workflows
+
+**Sign-in.** The user sends a username and password. Flask calls `auth_get_login` with the username as a bound parameter, checks the stored hash with Werkzeug, records success or failure, creates a new session, and redirects to the HR or Employee dashboard.
+
+**Attendance.** HR adds a record per employee per day. A unique key and a trigger block duplicates; the time rules are checked by a trigger; the late flag and worked hours are generated columns.
+
+**Leave.** The employee applies (status Pending). HR calls `Approve_Leave`, which checks the reviewer, the quota and overlap rules, and then writes On Leave attendance rows for the weekdays.
+
+**Salary.** HR calls `Update_Salary`. The current row is closed (end date = new date minus one day) and the new row is inserted in one transaction, so history is kept.
+
+**Monthly payroll.** HR calls `Generate_Payroll` for a finished month. For every eligible employee the procedure counts working, present, leave and loss-of-pay days, calculates gross, tax, provident fund and professional tax, and inserts one payroll row. Any error rolls back the whole run.
+
+**Payslip.** The employee or HR opens one payroll row with the salary structure, loss of pay, deductions and net salary.
+
+### 9.5 Key design decisions
+
+- **One database, three accounts:** all phases use the database `smartpay`; Flask opens one of three MySQL accounts depending on the purpose.
+- **Surrogate keys:** numeric auto-increment primary keys; business identifiers (employee code, e-mail, username) are unique keys.
+- **Money as DECIMAL(12,2),** never floating point.
+- **No physical deletion of people:** employees are deactivated so attendance and payroll history stays valid.
+- **Rules close to the data:** constraints and triggers, not only application code.
+- **Weekdays Monday to Friday are working days;** company holidays are stored as attendance rows with status Holiday; check-in after 09:30:00 is late.
+
+---
+
+## 10. ER Diagram
+
+### 10.1 Diagram (Mermaid)
+
+The diagram below is written in Mermaid syntax and can be rendered at mermaid.live or in any Mermaid-enabled viewer. [Insert the rendered image of this diagram here if your submission needs a picture.] The audit columns created_at and updated_at are left out for clarity.
+
+```mermaid
+erDiagram
+    DEPARTMENT ||--o{ EMPLOYEE : employs
+    EMPLOYEE |o--o| DEPARTMENT : heads
+    EMPLOYEE |o--o{ EMPLOYEE : manages
+    EMPLOYEE ||--o| USER_LOGIN : has_login
+    EMPLOYEE ||--o{ ATTENDANCE : has
+    EMPLOYEE ||--o{ LEAVE_REQUEST : applies
+    EMPLOYEE ||--o{ SALARY : salary_history
+    EMPLOYEE ||--o{ PAYROLL : is_paid
+    SALARY ||--o{ PAYROLL : applied_in
+    LEAVE_REQUEST |o--o{ ATTENDANCE : marks_on_leave
+    USER_LOGIN |o--o{ LEAVE_REQUEST : reviews
+    USER_LOGIN |o--o{ ATTENDANCE : records
+    USER_LOGIN |o--o{ SALARY : creates
+    USER_LOGIN ||--o{ PAYROLL : generates
+
+    DEPARTMENT {
+        int department_id PK
+        string department_name UK
+        string location
+        int head_employee_id FK
+    }
+    EMPLOYEE {
+        int employee_id PK
+        string employee_code UK
+        string first_name
+        string last_name
+        string email UK
+        string phone UK
+        string gender
+        date date_of_birth
+        string address
+        int department_id FK
+        string designation
+        int manager_id FK
+        date date_of_joining
+        date date_of_exit
+        string employment_status
+        string pan_number UK
+        string bank_name
+        string bank_account_number
+    }
+    USER_LOGIN {
+        int user_id PK
+        int employee_id FK
+        string username UK
+        string password_hash
+        string role
+        boolean is_active
+        int failed_attempts
+        datetime last_login
+    }
+    SALARY {
+        int salary_id PK
+        int employee_id FK
+        decimal basic_salary
+        decimal hra
+        decimal special_allowance
+        decimal other_allowance
+        decimal pf_percent
+        date effective_from
+        date effective_to
+        string revision_reason
+        int created_by FK
+    }
+    LEAVE_REQUEST {
+        int leave_id PK
+        int employee_id FK
+        string leave_type
+        date start_date
+        date end_date
+        int total_days
+        string reason
+        string status
+        datetime applied_on
+        int reviewed_by FK
+        datetime reviewed_on
+        string review_remarks
+    }
+    ATTENDANCE {
+        bigint attendance_id PK
+        int employee_id FK
+        date attendance_date
+        time check_in_time
+        time check_out_time
+        string status
+        int leave_id FK
+        string remarks
+        int recorded_by FK
+        boolean is_late
+        decimal work_hours
+    }
+    PAYROLL {
+        int payroll_id PK
+        int employee_id FK
+        int salary_id FK
+        int pay_month
+        int pay_year
+        int total_working_days
+        decimal days_present
+        decimal paid_leave_days
+        decimal lop_days
+        decimal gross_salary
+        decimal tax_deduction
+        decimal pf_deduction
+        decimal other_deduction
+        decimal net_salary
+        string payment_status
+        date payment_date
+        string payment_mode
+        int generated_by FK
+    }
+```
+
+### 10.2 Entities and keys
+
+| Entity | Purpose | Primary key | Foreign keys | Unique keys |
+|---|---|---|---|---|
+| Department | Organisational units | department_id | head_employee_id → Employee | department_name, head_employee_id |
+| Employee | Person master record | employee_id | department_id, manager_id | employee_code, email, phone, pan_number |
+| User_Login | Credentials and role | user_id | employee_id | username, employee_id |
+| Salary | Salary structure with history | salary_id | employee_id, created_by | (employee_id, effective_from), (employee_id, is_current) |
+| Leave_Request | Leave applications and approval | leave_id | employee_id, reviewed_by | – |
+| Attendance | Daily attendance | attendance_id | employee_id, leave_id, recorded_by | (employee_id, attendance_date) |
+| Payroll | Monthly payslip record | payroll_id | employee_id, salary_id, generated_by | (employee_id, pay_year, pay_month) |
+
+The entity named Leave in the requirements is implemented as the table **Leave_Request**, because LEAVE is a reserved word in MySQL.
+
+### 10.3 Relationships and cardinalities
+
+| Relationship | Cardinality | Meaning |
+|---|---|---|
+| Department → Employee | 1 : M | Every employee belongs to exactly one department |
+| Employee ↔ Department (head) | 1 : 1, optional | A department has at most one head; an employee heads at most one department |
+| Employee → Employee (manager) | 1 : M, recursive | An employee reports to at most one manager |
+| Employee ↔ User_Login | 1 : 1 | Every sign-in account belongs to one employee (HR staff are employees too) |
+| Employee → Attendance | 1 : M | At most one record per employee per date |
+| Employee → Leave_Request | 1 : M | Many leave requests over time |
+| Employee → Salary | 1 : M | Salary history; only one row may be open-ended |
+| Employee → Payroll | 1 : M | At most one payroll row per employee per month and year |
+| Salary → Payroll | 1 : M | The salary structure used for a payslip |
+| Leave_Request → Attendance | 1 : M, optional | An approved leave marks many On Leave days |
+
+There is no true many-to-many relationship. The pairs that look many-to-many over time (Employee and Salary, Employee and Payroll) are resolved as one-to-many with a date or period in the key.
+
+---
+
+## 11. Database Normalization
+
+### 11.1 Purpose
+
+Normalization organises attributes into tables so that every non-key attribute depends on the key, the whole key, and nothing but the key. It removes redundancy and prevents insertion, update and deletion anomalies.
+
+### 11.2 Unnormalized starting point
+
+Imagine one wide payroll sheet in which each row holds: employee code, name, e-mail, department name and head, designation, bank details, a list of attendance days, a list of leave periods, salary components, tax, provident fund and net salary. Such a sheet has serious anomalies: renaming a department means editing many rows; a new department cannot exist before it has an employee; many attendance days sit in one cell; and a salary revision overwrites the old value.
+
+### 11.3 First normal form (1NF)
+
+**Rule:** every cell holds one atomic value, there are no repeating groups, and every row is identified by a key.
+
+**Applied:** the repeating groups (attendance days, leave periods, salary revisions and monthly payslips) were moved into their own tables, **Attendance, Leave_Request, Salary and Payroll**, each with its own primary key. A list of attendance days became one row per employee per day. Status values such as Present or Approved are single atomic values.
+
+### 11.4 Second normal form (2NF)
+
+**Rule:** the table is in 1NF and no non-key attribute depends on only part of a composite key.
+
+**Applied:** consider a table keyed by (employee_id, attendance_date) that also stores employee_name and department_name. The name depends only on employee_id, which is a partial dependency, so it belongs in Employee. In SmartPay every table has a single-column surrogate primary key, and the natural composite keys, for example (employee_id, attendance_date) and (employee_id, pay_year, pay_month), are declared UNIQUE, with every other attribute depending on the whole of that key.
+
+### 11.5 Third normal form (3NF)
+
+**Rule:** the table is in 2NF and no non-key attribute depends on another non-key attribute (no transitive dependency).
+
+**Applied:**
+
+- employee_id → department_id → department_name, location. Department details were moved into the **Department** table.
+- payroll_id → salary_id → basic_salary, hra, allowances. A payslip stores only salary_id; the components live once in **Salary**.
+- employee_id → manager_id. The manager's details are not copied; the manager is another Employee row (a self-reference).
+- Credentials were separated into **User_Login**, because they have a different life cycle and a different security level from personal data.
+
+### 11.6 Boyce-Codd normal form (BCNF)
+
+In all seven tables every determinant (the left side of a functional dependency in Section 11.7) is a candidate key, so the schema also satisfies BCNF.
+
+### 11.7 Functional dependencies
+
+| Table | Functional dependencies |
+|---|---|
+| Department | department_id → department_name, location, head_employee_id; department_name → department_id; head_employee_id → department_id |
+| Employee | employee_id → all other attributes; employee_code → employee_id; email → employee_id; phone → employee_id; pan_number → employee_id |
+| User_Login | user_id → all other attributes; username → user_id; employee_id → user_id |
+| Salary | salary_id → all other attributes; (employee_id, effective_from) → all other attributes |
+| Leave_Request | leave_id → all other attributes; (start_date, end_date) → total_days (generated) |
+| Attendance | attendance_id → all other attributes; (employee_id, attendance_date) → all other attributes; check_in_time → is_late and (check_in_time, check_out_time) → work_hours (both generated) |
+| Payroll | payroll_id → all other attributes; (employee_id, pay_year, pay_month) → all other attributes; (gross_salary, tax_deduction, pf_deduction, other_deduction) → net_salary (generated) |
+
+### 11.8 Controlled redundancy
+
+- **Generated columns.** Five values that could be calculated are generated by MySQL and cannot be typed by hand, so they can never become inconsistent: `Salary.is_current`, `Leave_Request.total_days`, `Attendance.is_late`, `Attendance.work_hours` and `Payroll.net_salary`.
+- **One deliberate redundancy.** `Payroll` stores `gross_salary`, `tax_deduction`, `pf_deduction` and `other_deduction` as a snapshot. They could be recomputed from Salary and attendance, but a payslip that has been issued must not change when a salary row is corrected later. The values are produced only by the `Generate_Payroll` procedure and are protected by a trigger and CHECK constraints.
+
+---
+
+## 12. Relational Schema
+
+### 12.1 Schema in relational notation
+
+PK = primary key, FK = foreign key, UK = unique key, * = generated column.
+
+```
+Department(department_id PK, department_name UK, location, head_employee_id FK→Employee UK)
+Employee(employee_id PK, employee_code UK, first_name, last_name, email UK, phone UK, gender,
+         date_of_birth, address, department_id FK→Department, designation, manager_id FK→Employee,
+         date_of_joining, date_of_exit, employment_status, pan_number UK, bank_name, bank_account_number)
+User_Login(user_id PK, employee_id FK→Employee UK, username UK, password_hash, role, is_active,
+           failed_attempts, last_login)
+Salary(salary_id PK, employee_id FK→Employee, basic_salary, hra, special_allowance, other_allowance,
+       pf_percent, effective_from, effective_to, revision_reason, created_by FK→User_Login, is_current*)
+       UNIQUE(employee_id, effective_from), UNIQUE(employee_id, is_current)
+Leave_Request(leave_id PK, employee_id FK→Employee, leave_type, start_date, end_date, total_days*,
+              reason, status, applied_on, reviewed_by FK→User_Login, reviewed_on, review_remarks)
+Attendance(attendance_id PK, employee_id FK→Employee, attendance_date, check_in_time, check_out_time,
+           status, leave_id FK→Leave_Request, remarks, recorded_by FK→User_Login, is_late*, work_hours*)
+           UNIQUE(employee_id, attendance_date)
+Payroll(payroll_id PK, employee_id FK→Employee, salary_id FK→Salary, pay_month, pay_year,
+        total_working_days, days_present, paid_leave_days, lop_days, gross_salary, tax_deduction,
+        pf_deduction, other_deduction, net_salary*, payment_status, payment_date, payment_mode,
+        generated_by FK→User_Login, generated_at)
+        UNIQUE(employee_id, pay_year, pay_month)
+```
+
+### 12.2 Referential integrity and delete/update rules
+
+| Rule | Where it is used | Reason |
+|---|---|---|
+| ON UPDATE CASCADE | All foreign keys | Keys are surrogate numbers that do not change |
+| ON DELETE RESTRICT | Employee → Department; Attendance, Leave_Request, Salary and Payroll → Employee; Attendance → Leave_Request; Payroll → Salary; Payroll → User_Login | Attendance, salary and payroll history must never be orphaned or erased. Employees are deactivated, not deleted. |
+| ON DELETE CASCADE | User_Login → Employee | A sign-in account is meaningless without its employee |
+| ON DELETE SET NULL | Employee.manager_id, Department.head_employee_id, Salary.created_by, Leave_Request.reviewed_by, Attendance.recorded_by | Optional references; the record stays valid if the referenced person is removed |
+
+### 12.3 Constraint inventory (counted from the live database)
+
+| Item | Count |
+|---|---|
+| Tables | 7 |
+| Foreign keys | 14 |
+| Unique constraints (besides primary keys) | 12 |
+| CHECK constraints | 31 |
+| Generated (stored) columns | 5 |
+| Indexes added in Phase 3 | 3 |
+
+---
+
+## 13. SQL Implementation
+
+### 13.1 Conventions
+
+- Storage engine **InnoDB** (transactions and foreign keys); character set utf8mb4.
+- Primary keys are `INT UNSIGNED AUTO_INCREMENT` (`BIGINT` for Attendance, the largest table).
+- Money is `DECIMAL(12,2)`; days that can be half days are `DECIMAL(4,1)`.
+- Fixed value lists (status, role, gender, leave type) use `ENUM` together with CHECK rules.
+- Every constraint has a meaningful name (for example `uq_att_emp_date`, `chk_pay_deduct`), which makes error messages easy to understand.
+- MySQL cannot put a CHECK on a column that has `ON DELETE SET NULL` or `CASCADE`, or on an auto-increment column. The self-manager rule is therefore enforced by a trigger.
+
+### 13.2 Selected table definitions
+
+The complete DDL is in `schema.sql`. Three excerpts show the most important design ideas.
+
+**Salary history with exactly one current row per employee**
+
+```sql
+CREATE TABLE Salary (
+  salary_id      INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  employee_id    INT UNSIGNED NOT NULL,
+  basic_salary   DECIMAL(12,2) NOT NULL,
+  -- hra, special_allowance, other_allowance, pf_percent, revision_reason, created_by ...
+  effective_from DATE NOT NULL,
+  effective_to   DATE NULL,
+  is_current     TINYINT GENERATED ALWAYS AS (IF(effective_to IS NULL, 1, NULL)) STORED,
+  CONSTRAINT pk_salary PRIMARY KEY (salary_id),
+  CONSTRAINT uq_salary_emp_from    UNIQUE (employee_id, effective_from),
+  CONSTRAINT uq_salary_one_current UNIQUE (employee_id, is_current),
+  CONSTRAINT chk_salary_basic CHECK (basic_salary > 0),
+  CONSTRAINT chk_salary_dates CHECK (effective_to IS NULL OR effective_to >= effective_from)
+) ENGINE=InnoDB;
+```
+
+A row with an open end date has is_current = 1; closed rows have NULL, and a UNIQUE key allows many NULLs, so only one open row per employee is possible.
+
+**Attendance: one row per day, generated late flag and worked hours**
+
+```sql
+  is_late    TINYINT(1) GENERATED ALWAYS AS
+             (IF(check_in_time IS NOT NULL AND check_in_time > '09:30:00', 1, 0)) STORED,
+  work_hours DECIMAL(5,2) GENERATED ALWAYS AS
+             (IF(check_in_time IS NULL OR check_out_time IS NULL, NULL,
+                 ROUND(TIME_TO_SEC(TIMEDIFF(check_out_time, check_in_time)) / 3600, 2))) STORED,
+  CONSTRAINT uq_att_emp_date UNIQUE (employee_id, attendance_date),
+  CONSTRAINT chk_att_times CHECK (check_in_time IS NULL OR check_out_time IS NULL
+                                  OR check_out_time > check_in_time),
+```
+
+**Payroll: one row per month, valid amounts, consistent payment status**
+
+```sql
+  net_salary DECIMAL(12,2) GENERATED ALWAYS AS
+             (gross_salary - tax_deduction - pf_deduction - other_deduction) STORED,
+  CONSTRAINT uq_payroll_emp_period UNIQUE (employee_id, pay_year, pay_month),
+  CONSTRAINT chk_pay_deduct CHECK (tax_deduction >= 0 AND pf_deduction >= 0 AND other_deduction >= 0
+                                   AND gross_salary >= tax_deduction + pf_deduction + other_deduction),
+  CONSTRAINT chk_pay_paid CHECK ((payment_status = 'Paid' AND payment_date IS NOT NULL)
+                              OR (payment_status = 'Generated' AND payment_date IS NULL))
+```
+
+### 13.3 How each requirement is enforced
+
+| Requirement | Mechanism |
+|---|---|
+| No duplicate attendance for an employee and date | UNIQUE (employee_id, attendance_date) plus a BEFORE INSERT trigger with a readable message |
+| No duplicate payroll for an employee, month and year | UNIQUE (employee_id, pay_year, pay_month); `Generate_Payroll` also skips existing rows |
+| Salary history by effective dates | effective_from / effective_to columns; `Update_Salary` closes the old row; UNIQUE (employee_id, is_current) |
+| No negative salary | CHECK constraints, a trigger, and validation in `Update_Salary` |
+| Check-out after check-in | CHECK constraint and a trigger |
+| Overlapping leave rejected | Trigger on Leave_Request |
+| Deductions never exceed gross pay | CHECK `chk_pay_deduct` and a trigger |
+| People are never erased | Foreign keys with ON DELETE RESTRICT; employees are deactivated |
+
+### 13.4 Sample data
+
+The sample data was loaded into the real database and counted with SQL queries.
+
+| Table | Rows | Contents |
+|---|---|---|
+| Department | 3 | Engineering, Human Resources, Quality Assurance |
+| Employee | 12 | EMP001 to EMP012 with a reporting hierarchy and a head for each department |
+| User_Login | 12 | 2 HR_ADMIN and 10 EMPLOYEE accounts |
+| Salary | 17 | 12 different packages; employees 3, 4, 5 and 8 have revision history |
+| Leave_Request | 14 | 8 Approved, 2 Rejected, 3 Pending, 1 Cancelled |
+| Attendance | 780 | August to October 2026 (weekdays): 656 Present, 27 Half Day, 35 Absent, 26 On Leave, 36 Holiday; 57 late marks |
+| Payroll | 36 | 12 employees for each of August, September and October 2026 |
+
+Payroll totals generated by the procedure: net pay of 950,155.86 (August), 947,981.87 (September) and 942,985.67 (October); gross pay of 1,092,202.38, 1,091,054.75 and 1,084,170.00. August and September are marked Paid; October is Generated.
+
+### 13.5 Verification of the schema rules (Phase 1)
+
+Eleven checks were run on the loaded schema. Every one behaved as designed.
+
+| Check | Result |
+|---|---|
+| Second open-ended salary row for one employee | Rejected (`uq_salary_one_current`) |
+| Negative basic salary | Rejected (`chk_salary_basic`) |
+| Close the old salary row, then insert the new one | Accepted |
+| Duplicate attendance for the same employee and date | Rejected (`uq_att_emp_date`) |
+| Check-out earlier than check-in | Rejected (`chk_att_times`) |
+| Check-in 09:45, check-out 18:00 | is_late = 1, work_hours = 8.25 |
+| Valid payroll (gross 80000, tax 3000, PF 6000) | Accepted, net_salary = 71000.00 |
+| Duplicate payroll for the same employee and month | Rejected (`uq_payroll_emp_period`) |
+| Deductions larger than gross | Rejected (`chk_pay_deduct`) |
+| Lowercase PAN number | Rejected (`chk_emp_pan`) |
+| Delete an employee who has attendance history | Rejected (foreign key RESTRICT) |
+
+### 13.6 Installation order
+
+`schema.sql` → `functions.sql` → `procedures.sql` → `triggers.sql` → `sample_data.sql` → `indexes.sql` → `security.sql`. The file `install_all.sql` runs all seven in this order. The sample data generates payroll for finished months, so the server clock must be later than 31 October 2026.
+
+---
+
+## 14. Stored Procedures, Functions and Triggers
+
+The database contains **4 functions, 18 stored procedures and 12 triggers** (counted from the live database). This section covers the routines of Phase 2; the 10 login and self-service procedures of Phase 4 are covered in Section 16.
+
+### 14.1 Functions
+
+| Function | Purpose |
+|---|---|
+| `Calculate_Attendance_Percentage(employee, month, year)` | (Present days + 0.5 × Half Day) ÷ (weekdays − holidays − leave days) × 100; returns NULL if the whole month is leave or holiday |
+| `Get_Net_Salary(employee, month, year)` | Returns the stored net salary of a payroll row, or NULL if payroll is not generated; an invalid month raises SQLSTATE 22003 |
+| `Get_Weekdays_In_Month(month, year)` | Helper: number of Monday to Friday days in a month |
+| `Get_Leave_Quota(leave type)` | Helper: yearly quota in days: Casual 12, Sick 10, Earned 15, Maternity 182, Paternity 15, Unpaid unlimited |
+
+### 14.2 Procedures
+
+| Procedure | What it does |
+|---|---|
+| `Calculate_Gross_Salary` | Finds the salary structure in force on the last day of the month, counts present, paid-leave and loss-of-pay days, and returns the earned gross and earned basic salary |
+| `Calculate_Tax` | Monthly income tax for a full-month gross, using a simplified slab model (Section 14.4) |
+| `Generate_Payroll` | Checks that the caller is an active HR_ADMIN and that the month has ended; then, in one transaction, creates a payslip for every eligible employee who does not have one; any error rolls everything back |
+| `Approve_Leave` | Approves or rejects a pending request; checks the reviewer, blocks self-approval, enforces the yearly quota, and on approval writes On Leave attendance rows for the weekdays |
+| `Update_Salary` | Validates the values, closes the current salary row and inserts the new one in one transaction; refuses dates inside a month that already has payroll |
+| `sp_check_attendance_times`, `sp_check_leave_overlap`, `sp_check_payroll_values` | Internal helpers shared by the INSERT and UPDATE versions of the triggers |
+
+### 14.3 Payroll rules
+
+- Working days = weekdays in the month minus days recorded as Holiday.
+- Days present = Present days + 0.5 × Half Day days. Paid leave days = On Leave days whose leave type is not Unpaid.
+- Loss-of-pay (LOP) days = maximum of (working days − present − paid leave, 0). A weekday with no record counts as loss of pay.
+- Earned gross = full monthly gross (basic + HRA + special + other allowance) × (working days − LOP days) ÷ working days.
+- Provident fund = the employee's PF percentage (12 percent by default) of the earned basic salary.
+- Tax = monthly tax on the full gross, reduced in the same proportion as the earned gross.
+- Professional tax = a flat 200.00, limited to the amount left after other deductions.
+- Net salary = earned gross − tax − provident fund − professional tax (a generated column).
+
+### 14.4 Tax model
+
+The income tax uses a **simplified demonstration model, not a statutory calculator**. Annual taxable income = monthly gross × 12 − 75,000 (standard deduction). Slabs: up to 4,00,000 nil; 4,00,000 to 8,00,000 at 5 percent; 8,00,000 to 12,00,000 at 10 percent; 12,00,000 to 16,00,000 at 15 percent; 16,00,000 to 20,00,000 at 20 percent; 20,00,000 to 24,00,000 at 25 percent; above 24,00,000 at 30 percent; plus 4 percent cess; no rebate. The constants are in `Calculate_Tax` and can be changed if the rules change.
+
+### 14.5 Triggers
+
+There are 12 physical triggers (an INSERT and an UPDATE version for each rule), implementing six rules.
+
+| Rule | Triggers | Behaviour |
+|---|---|---|
+| Prevent duplicate attendance | `trg_attendance_prevent_duplicate_bi / _bu` | Friendly error (SQLSTATE 23000) before the unique key fires |
+| Validate check-in / check-out | `trg_attendance_validate_times_bi / _bu` | Out must be after in; Present and Half Day need a check-in; Absent, On Leave and Holiday have no times; no future date for Present, Half Day or Absent; no date before joining or after exit |
+| Reject overlapping leave | `trg_leave_reject_overlap_bi / _bu` | Blocks a request that overlaps another Pending or Approved leave of the same employee |
+| Prevent negative salary | `trg_salary_prevent_negative_bi / _bu` | Basic must be above 0; no negative component |
+| Validate payroll values | `trg_payroll_validate_bi / _bu` | Valid month and year, no negative amount, deductions not above gross, no future month, salary row belongs to the employee; a Paid payslip cannot be changed |
+| No self-manager | `trg_employee_no_self_manager_bi / _bu` | An employee cannot be their own manager |
+
+### 14.6 Error handling and SQLSTATE codes
+
+Routines raise errors with `SIGNAL`. Procedures that change data declare an EXIT HANDLER that issues `ROLLBACK` and then `RESIGNAL`, so the original error reaches the caller.
+
+| SQLSTATE | Meaning in SmartPay |
+|---|---|
+| 23000 | Duplicate or integrity violation (for example duplicate attendance) |
+| 22003 | Value out of range (negative amount, invalid month) |
+| 22007 | Invalid time (check-out not after check-in) |
+| 28000 | Not authorised (caller is not an active HR_ADMIN) |
+| 45000 | General business-rule violation |
+
+### 14.7 Sample outputs (real runs)
+
+```
+Get_Weekdays_In_Month(9, 2026) = 22        Get_Leave_Quota('Casual') = 12
+
+Attendance % and net salary, September 2026 (excerpt)
+employee     | att_pct | net_sep
+Neha Sharma  |  100.00 | 108275.00
+Priya Nair   |   85.71 | 103261.71
+Karan Singh  |   81.25 |  28188.49
+Vikram Rao   |   78.57 |  45506.52
+
+Calculate_Gross_Salary (employee 7, Sep 2026: 5 days unpaid leave plus absences)
+working_days 21 | days_present 13.0 | paid_leave 0.0 | lop_days 8.0
+full_gross 50000.00 | earned_gross 30952.38 | earned_basic 18571.43
+
+Calculate_Tax: gross 0 -> 0.00 | 26000 -> 0.00 | 50000 -> 541.67 | 125000 -> 8125.00 | 200000 -> 24375.00
+
+Generate_Payroll for an unfinished month  -> ERROR 1644 (45000): Payroll can be generated only after the month has ended
+Generate_Payroll by a non-HR user         -> ERROR 1644 (28000): Only an active HR_ADMIN user can generate payroll
+Approve_Leave on the reviewer's own request -> ERROR 1644 (45000): HR cannot review their own leave request
+Approve_Leave beyond the yearly quota     -> ERROR 1644 (45000): Yearly leave quota exceeded for this leave type
+
+Update_Salary (employee 7, effective 2026-12-01)
+salary_id | basic_salary | effective_from | effective_to | is_current
+       11 |     30000.00 | 2025-07-14     | 2026-11-30   | NULL
+       18 |     34000.00 | 2026-12-01     | NULL         | 1
+```
+
+The trigger messages seen in the same test run were: Duplicate attendance (23000), Check-out time must be later than check-in time (22007), Attendance cannot be marked for a future date (45000), Leave dates overlap with an existing pending or approved leave (45000), Salary components cannot be negative (22003), Total deductions cannot exceed gross salary (22003), Paid payroll records cannot be modified (45000), and An employee cannot be their own manager (45000).
+
+---
+
+## 15. SQL Reports and Optimization
+
+### 15.1 The eight reports
+
+All reports run on the real data and are available in the web application (HR/Admin only) with CSV export. The SQL is in `reports.sql` (Phase 3) and `utils/reports.py` (parameterized version used by Flask).
+
+| No. | Report | SQL techniques used |
+|---|---|---|
+| 1 | Monthly attendance summary for each employee | LEFT JOIN, GROUP BY, conditional SUM, stored function, date range |
+| 2 | Individual employee salary slip | Four-table JOIN, date functions, derived loss-of-pay amount, masked bank account |
+| 3 | Employee late-marks report | JOIN, GROUP BY, HAVING, correlated scalar subquery, TIME functions |
+| 4 | Department-wise salary expenditure | JOIN, GROUP BY WITH ROLLUP, GROUPING(), subquery for percentage share |
+| 5 | Monthly payroll summary | GROUP BY, conditional SUM, window function LAG() |
+| 6 | Leave utilization | JOIN, conditional SUM, HAVING, stored function for the quota |
+| 7 | Employee attendance percentage | Derived table, stored function, RANK() OVER (PARTITION BY ...), CASE rating |
+| 8 | Employees with excessive absences | GROUP BY employee and month, HAVING, nested subquery for the company average, DATE_FORMAT |
+
+### 15.2 Sample outputs (real runs on the sample data)
+
+**Report 4: department-wise salary expenditure, September 2026**
+
+```
+department        | employees | total_gross | total_tax | total_pf | prof_tax | total_net | avg_net  | share_%
+Engineering       |         6 |   634066.66 |  46099.78 | 43491.43 |  1200.00 | 543275.45 | 90545.91 |    57.3
+Human Resources   |         2 |   177190.48 |   8878.59 | 12057.14 |   400.00 | 155854.75 | 77927.38 |    16.4
+Quality Assurance |         4 |   279797.61 |  10857.38 | 19288.56 |   800.00 | 248851.67 | 62212.92 |    26.3
+TOTAL             |        12 |  1091054.75 |  65835.75 | 74837.13 |  2400.00 | 947981.87 | 78998.49 |   100.0
+```
+
+**Report 5: monthly payroll summary, 2026**
+
+```
+pay_period | payslips | total_gross | total_deductions | total_net | net_paid  | net_pending | lop_days | change_%
+Aug 2026   |       12 |  1092202.38 |        142046.52 | 950155.86 | 950155.86 |        0.00 |     16.0 |     NULL
+Sep 2026   |       12 |  1091054.75 |        143072.88 | 947981.87 | 947981.87 |        0.00 |     20.0 |    -0.23
+Oct 2026   |       12 |  1084170.00 |        141184.33 | 942985.67 |      0.00 |  942985.67 |     17.5 |    -0.53
+```
+
+**Report 8: employees with three or more absence days in a month (absent = 1, half day = 0.5)**
+
+```
+employee     | department        | month    | absent | half | absence_days | company_avg
+Karan Singh  | Engineering       | Aug 2026 |      4 |    1 |          4.5 |        1.35
+Vikram Rao   | Quality Assurance | Sep 2026 |      4 |    1 |          4.5 |        1.35
+Vikram Rao   | Quality Assurance | Oct 2026 |      3 |    2 |          4.0 |        1.35
+Priya Nair   | Engineering       | Sep 2026 |      2 |    2 |          3.0 |        1.35
+Karan Singh  | Engineering       | Sep 2026 |      2 |    2 |          3.0 |        1.35
+Karan Singh  | Engineering       | Oct 2026 |      3 |    0 |          3.0 |        1.35
+Vikram Rao   | Quality Assurance | Aug 2026 |      3 |    0 |          3.0 |        1.35
+```
+
+**Report 2: salary slip of Priya Nair (EMP004), September 2026**
+
+```
+working days 21 | present 18.0 | paid leave 0.0 | LOP days 3.0
+basic 80000.00 | hra 32000.00 | special 25000.00 | other 4000.00 | gross_structure 141000.00
+loss_of_pay_amount 20142.86 | earned_gross 120857.14
+pf 8228.57 | tax 9166.86 | professional_tax 200.00 | total_deductions 17595.43
+net_salary 103261.71 | status Paid | paid on 2026-10-01
+```
+
+### 15.3 Why a separate benchmark copy was used
+
+The project database holds only 780 attendance rows, which is too few for the optimizer to prefer an index over a table scan. A throw-away copy, `smartpay_bench`, was therefore created with the **exact same schema** (without triggers) and synthetic bulk data: 400 employees, 191,200 attendance rows (January 2025 to October 2026), 8,800 payroll rows and 2,400 leave requests (300 pending). It was dropped after the tests, so the project still has one database. Optimizer statistics were refreshed with `ANALYZE TABLE` before each stage. Each time is the median of five runs after a warm-up, measured in a sandbox, so the values are meaningful as comparisons rather than absolute speeds.
+
+### 15.4 Frequently queried columns
+
+| Columns | Used by | Already indexed? |
+|---|---|---|
+| Attendance (employee_id, attendance_date) | One employee's history, duplicate check | Yes (unique key) |
+| Attendance (attendance_date) with status, is_late | Reports 1, 3, 7, 8: date range across all employees | **No** |
+| Payroll (employee_id, pay_year, pay_month) | Salary slip lookup, duplicate payroll | Yes (unique key) |
+| Payroll (pay_year, pay_month) | HR payroll register for one month | **No** (the unique key starts with employee_id) |
+| Leave_Request (status, start_date) | HR pending-approval list, yearly utilization | **No** |
+| Foreign key columns | Joins | Yes (MySQL creates them automatically) |
+
+### 15.5 Indexes created (`indexes.sql`)
+
+```sql
+CREATE INDEX idx_attendance_date_cover ON Attendance (attendance_date, employee_id, status, is_late);
+CREATE INDEX idx_payroll_period        ON Payroll (pay_year, pay_month);
+CREATE INDEX idx_leave_status_start    ON Leave_Request (status, start_date);
+```
+
+### 15.6 Results of EXPLAIN ANALYZE, before and after
+
+| Query | Before | After | Change | Plan before → after |
+|---|---|---|---|---|
+| Report 1, monthly attendance (1 month) | 237.0 ms | 10.0 ms | **23.7 times faster** | scan of all 191,200 index entries → covering range scan of one month |
+| Report 3, late marks (3 months) | 68.3 ms | 11.9 ms | **5.7 times faster** | full table scan → covering range scan |
+| Report 8, absences (3 months) | 86.2 ms | 14.5 ms | **5.9 times faster** | full table scan → covering range scan |
+| Payroll register (1 month) | 2.71 ms | 0.50 ms | **5.4 times faster** | scan of 8,892 rows → index lookup of 400 rows |
+| Pending leave list | 1.46 ms | 0.91 ms | 1.6 times faster | table scan with filesort → index lookup, no sort |
+| Report 4, department expenditure | 1.81 ms | 1.31 ms | no plan change | already efficient (reaches Payroll through the unique key) |
+| Report 5, payroll summary (1 year) | 3.83 ms | 4.00 ms | no gain | uses the index but is not faster |
+| One employee's attendance (control) | 0.05 ms | 0.07 ms | no change | still uses the unique key |
+| One payslip lookup (control) | 0.00 ms | 0.00 ms | no change | still a single-row lookup |
+
+**Plan of Report 1 (EXPLAIN ANALYZE, shortened)**
+
+```
+BEFORE
+-> Group aggregate  (actual time=1.58..304 rows=400)
+   -> Filter: attendance_date between '2026-09-01' and '2026-09-30'  (actual rows=8800)
+      -> Index scan on Attendance using uq_att_emp_date  (rows=190950) (actual rows=191200)
+
+AFTER
+-> Aggregate using temporary table  (actual time=9.51..9.51 rows=400)
+   -> Covering index range scan on Attendance using idx_attendance_date_cover
+      over ('2026-09-01' <= attendance_date <= '2026-09-30')  (rows=16316) (actual rows=8800)
+```
+
+A covering index contains every column the query needs, so MySQL never reads the table itself. The query went from reading 191,200 index entries to reading only the 8,800 entries of one month.
+
+### 15.7 Decisions about indexes
+
+| Index | Decision | Reason |
+|---|---|---|
+| idx_attendance_date_cover | Keep | 5 to 24 times faster on four reports; about 5.5 MB at 191,200 rows |
+| idx_payroll_period | Keep | 5.4 times faster for the payroll register; about 0.13 MB; payroll is written only about once per employee per month |
+| idx_leave_status_start | Keep (small gain) | Removes a sort on the most-used HR list; about 0.05 MB; pending requests are a small share of all requests in a real company |
+
+An index was **not** added for Reports 4 and 5 (no measured gain), for low-variety columns such as employment status and payment status, for employee names (the search uses LIKE with a leading wildcard, which a B-tree cannot use), or for Salary (its unique key already serves the lookup). Every extra index slows inserts a little, which is why only three were added.
+
+After `indexes.sql` was applied to the project database, all reports returned exactly the same rows as before (checked with a file comparison), and the optimizer already chose the new index for Report 1 even with only 780 rows.
+
+---
+
+## 16. Security and Role-Based Access Control (RBAC)
+
+### 16.1 Threats and controls
+
+| Threat | Control in SmartPay |
+|---|---|
+| Guessing or stealing passwords | Salted hashes (PBKDF2-SHA256 for the sample users, scrypt for new passwords); lock after 5 failed attempts; the same message for a wrong password and an unknown user |
+| SQL injection | Every value is a bound parameter; no routine builds SQL from text; LIKE wildcards in searches are escaped |
+| Employee reading another employee's data | Self-service stored procedures with no employee_id parameter; employee account has no table privileges |
+| Employee changing salary or payroll | No INSERT, UPDATE or EXECUTE rights for the employee account; HR also cannot edit salary rows or payroll amounts directly |
+| Cross-site request forgery (CSRF) | CSRF token in every form; POST without a valid token is refused |
+| Session theft or fixation | HttpOnly and SameSite=Lax cookie, new session on login, 30-minute idle timeout, POST-only logout, no-store cache header on signed-in pages |
+| Information leakage | Friendly messages only; no stack traces or SQL errors shown; the employee page shows only the last four digits of the bank account |
+| Cross-site scripting (XSS) | Jinja2 escapes all output (tested with a script tag in a search box) |
+
+### 16.2 Roles and MySQL accounts
+
+| MySQL role | MySQL account | Used for | Can do |
+|---|---|---|---|
+| role_auth | smartpay_auth | Sign-in | Run the two login procedures (`auth_get_login`, `auth_record_login`) |
+| role_hr_admin | smartpay_hr | HR/Admin portal | Read all business tables (never password hashes); insert and update employees, departments and attendance; create sign-in accounts; update payment fields of payroll; run `Generate_Payroll`, `Approve_Leave`, `Update_Salary` and the report functions |
+| role_employee | smartpay_emp | Employee self-service | Run eight self-service procedures only; no table access at all |
+
+The application opens the connection that matches the signed-in user's purpose, so an employee's web session never uses the HR account.
+
+### 16.3 Privilege matrix
+
+| Area | HR/Admin | Employee |
+|---|---|---|
+| Employees | Read, insert, update (no delete; deactivate instead) | Own profile only, read only |
+| Departments | Full CRUD | None |
+| Attendance | Read, insert, update | Own history only |
+| Leave | Read; approve or reject only through `Approve_Leave` | Apply, view and cancel own pending requests |
+| Salary structure | Read; change only through `Update_Salary` | None |
+| Payroll | Read; create only through `Generate_Payroll`; edit payment fields only | Own payslips and payment history |
+| Reports | All | None |
+| Sign-in accounts | Create, disable, unlock, reset; cannot read hashes | Change own password |
+
+### 16.4 Ownership at the database layer
+
+The eight employee procedures (`emp_get_profile`, `emp_get_attendance`, `emp_get_salary_slips`, `emp_get_salary_slip`, `emp_apply_leave`, `emp_get_leaves`, `emp_cancel_leave`, `emp_change_password`) take the **user id** of the signed-in user and derive the employee from it. None accepts an employee id, so changing a URL, a form field or a query parameter cannot name another person's record. Flask takes the user id only from the server-side session. They run with the definer's rights (SQL SECURITY DEFINER), which is why the employee account needs no table privileges.
+
+**Trust boundary:** the employee connection is shared, so the application must pass the user id from the session. MySQL has no row-level security; per-person enforcement beyond this would need one MySQL account per employee.
+
+### 16.5 Password hashing, sessions and CSRF
+
+- Passwords are hashed in Flask with Werkzeug. The sample hashes use PBKDF2-SHA256 with 1,000,000 iterations and a random salt (103 characters); new passwords use scrypt. MySQL never receives a plain-text password.
+- A CHECK constraint requires `password_hash` to be at least 60 characters, so a short plain-text password cannot even be stored (test TC-11e).
+- Login runs a dummy hash check for unknown users so that timing does not reveal whether a username exists.
+- Sessions are signed cookies; the secret key comes from the environment. CSRF protection uses Flask-WTF.
+
+### 16.6 Limitations
+
+Locking an account after 5 failures also lets someone lock a known username on purpose; IP-based throttling is future work. The stored routines run as the MySQL root definer in this project; in production a dedicated low-privilege definer should be used. The demo passwords must be changed before real use.
+
+---
+
+## 17. Transaction Management
+
+### 17.1 ACID in SmartPay
+
+| Property | Meaning | Example in SmartPay |
+|---|---|---|
+| Atomicity | All steps happen or none | A payroll run for 12 employees either creates 12 payslips or none |
+| Consistency | Rules always hold | CHECK constraints, unique keys and triggers keep every committed state valid |
+| Isolation | Concurrent work does not interfere | InnoDB row locks; `Approve_Leave` and `Update_Salary` read the row with FOR UPDATE |
+| Durability | Committed data survives a crash | InnoDB redo log |
+
+### 17.2 Where transactions are used
+
+- `Generate_Payroll`, `Approve_Leave` and `Update_Salary` each use START TRANSACTION, COMMIT, and an EXIT HANDLER that rolls back and re-raises the error.
+- The web application saves a new employee and the sign-in account in one transaction (`db.transaction`).
+- The pooled connections run with autocommit on, so a SELECT never keeps an old snapshot open; multi-statement work uses an explicit transaction.
+- A procedure that starts its own transaction commits any transaction the caller had open. This is a MySQL rule (implicit commit) and is documented in the code.
+
+### 17.3 Demonstration (`transactions.sql`, real output)
+
+The script creates two test employees (EMP901 with a salary and EMP902 without) and removes them at the end, so the sample data is unchanged.
+
+| Step | Action | Observed result |
+|---|---|---|
+| 1 COMMIT | Insert employee and salary, COMMIT | Both rows saved together |
+| 2 ROLLBACK | Insert attendance, count, ROLLBACK | 1 row inside the transaction, 0 after the rollback |
+| 3 SAVEPOINT | Insert 5 Oct; SAVEPOINT sp_day1; insert 6 Oct; SAVEPOINT sp_day2; duplicate insert fails; ROLLBACK TO sp_day2; insert 7 Oct; ROLLBACK TO sp_day1; COMMIT | Before the partial rollback 05, 06, 07 Oct; after ROLLBACK TO sp_day1 only 05 Oct; committed: 05 Oct |
+| 4 Failed payroll | EMP902 has no salary; run `Generate_Payroll` for October | ERROR 1644 (45000): No salary structure in force for this employee and month; October rows 12 before and 12 after; none for EMP901 (whole run rolled back) |
+| 5 Successful payroll | Remove EMP902 and run again | 1 payslip created, 12 skipped; payslip status Generated |
+| 6 Mark as paid | UPDATE to Paid without a date, ROLLBACK; then with a date, COMMIT | First: ERROR 3819 (chk_pay_paid), status stays Generated; second: Paid on 2026-11-02 |
+| 7 Frozen payslip | Change the gross of the Paid row | ERROR 1644 (45000): Paid payroll records cannot be modified |
+| 8 Cleanup | Delete the test rows | Counts back to 12 employees, 17 salaries, 780 attendance rows, 36 payslips |
+
+---
+
+## 18. Testing and Results
+
+### 18.1 Test levels
+
+| Level | What was tested | Result |
+|---|---|---|
+| Schema checks (Phase 1) | 11 constraint checks on the new schema (Section 13.5) | All behaved as designed |
+| Routine demonstration (Phase 2) | Functions, procedures and triggers with valid and invalid input (Section 14.7) | Outputs as expected |
+| Database tests (Phase 4) | 60 tests run under the real `smartpay_hr`, `smartpay_emp` and `smartpay_auth` accounts, plus Python checks | 60 passed, 0 failed |
+| Application tests (Phase 5) | 55 automated tests through the Flask test client against the real database | 55 passed, 0 failed (also from the extracted delivery copy) |
+| Live server check | The running server driven with curl: login, dashboards, report, CSV export, logout, employee refused on an HR page | As expected; no errors in the server log |
+
+The tests are repeatable: they remove everything they create, and the last test of each suite confirms that the row counts are unchanged.
+
+### 18.2 Required test cases (Phase 4)
+
+| Test | Input | Expected | Actual | Result |
+|---|---|---|---|---|
+| TC-01 | HR inserts a valid employee (rolled back afterwards) | Row inserted | 1 row inserted | Pass |
+| TC-02a | Update_Salary with basic salary -100 | Rejected | ERROR 1644 (22003): Salary components cannot be negative and basic salary must be greater than zero | Pass |
+| TC-02c | Boundary: basic salary exactly 0 | Rejected | ERROR 1644 (22003), same message | Pass |
+| TC-02d | Boundary: basic salary 0.01 | Accepted | accepted, basic=0.01 | Pass |
+| TC-03 | Second attendance record for EMP004 on 2026-10-15 | Duplicate error | ERROR 1644 (23000): Duplicate attendance: a record already exists for this employee and date | Pass |
+| TC-04 | EMP004 applies for 24-26 Dec (her pending leave is 21-31 Dec) | Overlap error | ERROR 1644 (45000): Leave dates overlap with an existing pending or approved leave | Pass |
+| TC-04b / c | Boundary: 20 Dec, or 1 Jan (adjacent dates) | Accepted | accepted | Pass |
+| TC-05 | Check-in 10:00, check-out 09:00 | Rejected | ERROR 1644 (22007): Check-out time must be later than check-in time | Pass |
+| TC-05b / c | Boundary: check-out equal to check-in, or one minute later | Rejected / accepted | ERROR 22007 / accepted | Pass |
+| TC-06 | Copy of EMP001's September payroll row inserted again | Duplicate key | ERROR 1062 (23000): Duplicate entry '1-2026-9' for key 'Payroll.uq_payroll_emp_period' | Pass |
+| TC-06b | Generate_Payroll for September again | No duplicates | created=0, skipped=12 | Pass |
+| TC-07a / b / c | Employee runs SELECT on Employee, Payroll or User_Login | Denied | ERROR 1142 (42000): SELECT command denied | Pass |
+| TC-07d / e | Employee calls Generate_Payroll or Approve_Leave | Denied | ERROR 1370 (42000): execute command denied | Pass |
+| TC-07f | Salary slips of EMP004's login | Only own rows | 3 rows, all EMP004 | Pass |
+| TC-08a / b / c | Employee runs UPDATE or INSERT on Salary, or calls Update_Salary | Denied | ERROR 1142, 1142 and 1370 | Pass |
+| TC-08d | HR edits Salary directly | Denied | ERROR 1142 (42000): UPDATE command denied | Pass |
+| TC-09 | Payroll for October with a valid test employee | 1 created, 12 skipped, committed | created=1, skipped_existing=12 | Pass |
+| TC-10 | Same run, but the test employee has no salary | Error and no new rows | ERROR 1644 (45000); October rows 12 before and after | Pass |
+
+The other 35 tests cover further boundaries and security checks: invalid PAN and duplicate employee code, negative allowance, future-dated attendance, payroll month 0 and 13, payroll for an unfinished month, deductions above gross, editing a paid payslip, HR approving their own leave, a non-HR caller of `Approve_Leave`, HR reading password hashes, HR deleting an employee, a plain-text password, account lock and reset, SAVEPOINT and ROLLBACK, five SQL-injection strings, and password-hash verification. The complete report with all 60 rows is `test_cases.md`.
+
+### 18.3 Application tests (Phase 5): 55 tests
+
+| Area | Tests | What is checked |
+|---|---|---|
+| Authentication and sessions | 14 | Redirect by role; same message for wrong password and unknown user; lock after 5 failures and HR unlock; logout; cookie flags; 5 SQL-injection login strings; missing CSRF token; password change |
+| RBAC on every route | 5 | All 33 protected routes redirect anonymous users to the login page; every view declares its role; an employee gets 403 on all 23 HR routes; employee attempts at HR actions change nothing |
+| Ownership | 5 | A payslip stays the user's own even with tampered parameters (`employee_id=5`, `user_id=5`); month without payroll gives 404; lists contain only own records; cannot cancel another person's leave |
+| HR: employees and departments | 7 | Search and filters; SQL injection and wildcard in the search box; full employee life cycle (create with login and salary, sign in, edit, deactivate blocks login, reactivate); validation errors; duplicate messages; department CRUD and protected delete |
+| HR: attendance | 3 | Add, duplicate, edit, invalid times, future date, filters |
+| Leave workflow | 5 | Apply, overlap, approve (creates On Leave rows), reject, HR cannot approve own leave, cancel, form validation |
+| Salary structures | 3 | Revision keeps history; negative or zero basic rejected; revision into a paid month rejected |
+| Payroll | 4 | Re-run creates no duplicates; unfinished month blocked; payslip for a new employee then mark as paid; totals match the reports |
+| Reports | 5 | All seven report pages with expected row counts; values match Phase 3; CSV export; parameter validation; correct formats and titles |
+| Pages, headers, errors | 3 | Security headers; 404 and 405 pages without stack traces; HTML escaping |
+| Final check | 1 | Row counts of all tables unchanged |
+
+### 18.4 Problems found during testing and how they were fixed
+
+- **A real defect found by the live server check.** A CSV header showed `Share of net %%`, and a report date showed as `%b %Y` instead of `Sep 2026`. The MySQL connector used here does not un-escape doubled percent signs, so the report SQL was corrected to contain no percent signs at all: date and time formats are now bound parameters, and the percent sign in column titles is added in Python. A regression test now checks the real values.
+- **An index decision corrected by measurement.** The payroll index was first judged unnecessary, then restored after a one-month register query ran 5 to 8 times faster with it. The reports 4 and 5, which it was first expected to help, gained nothing.
+- **Mistakes in my own tests, corrected.** Two Phase 4 tests tried to read tables directly from the employee and login accounts, which the database correctly refused; they were rewritten to use the intended procedures. Four Phase 5 tests had wrong assumptions (a fixed route count, a fixture phone number made of letters, a sidebar name matched as page content, and a fixture without attendance that correctly produced a zero payslip). None was an application defect.
+
+### 18.5 What the tests do not cover
+
+Browser rendering of the pages (no automated browser test was run), load and concurrency testing, and the CDN files. The tests were run with the pure-Python MySQL connector. The tests need DBA credentials to create and remove their own rows and must be run on a development copy of the database.
+
+---
+
+## 19. Application Screenshots
+
+No screenshots are included, because they must be taken from your own running copy of the application (`python app.py`, then http://127.0.0.1:5000). Take the 16 screenshots below and paste each one under its figure number. The SQL outputs shown in Sections 14, 15 and 17 are real text outputs and can be quoted as they are.
+
+| Figure | Page (address) | Sign in as | What it should show | Screenshot |
+|---|---|---|---|---|
+| 19.1 | Login page (`/login`) | Not signed in | Sign-in form | [Insert screenshot] |
+| 19.2 | HR dashboard (`/hr/dashboard`) | neha.sharma | Cards, payroll and department charts, pending leave | [Insert screenshot] |
+| 19.3 | Employee list (`/hr/employees`, search for priya) | neha.sharma | Search and filters, status badges | [Insert screenshot] |
+| 19.4 | Add employee (`/hr/employees/new`) | neha.sharma | Form with validation, optional login and salary | [Insert screenshot] |
+| 19.5 | Employee detail (`/hr/employees/4`) | neha.sharma | Profile, sign-in account, salary, payslips | [Insert screenshot] |
+| 19.6 | Attendance (`/hr/attendance`) | neha.sharma | Filters, late badges, add and edit | [Insert screenshot] |
+| 19.7 | Leave approval (`/hr/leaves?status=Pending`) | neha.sharma | Approve and reject with remarks | [Insert screenshot] |
+| 19.8 | Salary history (`/hr/salaries/8`) | neha.sharma | Two salary rows and the revise form | [Insert screenshot] |
+| 19.9 | Payroll register (`/hr/payroll?year=2026&month=9`) | neha.sharma | Payslips, totals, mark as paid | [Insert screenshot] |
+| 19.10 | Salary slip (`/hr/payroll/16/slip`) | neha.sharma | Printable payslip | [Insert screenshot] |
+| 19.11 | Report (`/hr/reports/department-expenditure?year=2026&month=9`) | neha.sharma | Report table with TOTAL row and CSV button | [Insert screenshot] |
+| 19.12 | Employee dashboard (`/employee/dashboard`) | priya.nair | Own cards, salary chart, recent leave | [Insert screenshot] |
+| 19.13 | Employee leave (`/employee/leaves`) | priya.nair | Apply form and own requests | [Insert screenshot] |
+| 19.14 | Salary slips (`/employee/slips`) | priya.nair | Payment history | [Insert screenshot] |
+| 19.15 | Access denied (open `/hr/employees`) | priya.nair | The 403 page | [Insert screenshot] |
+| 19.16 | Mobile menu | Any user | Page at phone width with the menu open | [Insert screenshot] |
+
+---
+
+## 20. Conclusion
+
+SmartPay shows that a payroll and attendance system becomes more reliable when the database itself enforces the business rules. A seven-table schema in third normal form, with 31 CHECK constraints, 12 unique constraints, 14 foreign keys, 12 triggers, 4 functions and 18 stored procedures, makes duplicate attendance, duplicate payroll, invalid times, negative salary and overlapping leave impossible, whatever program writes the data. Salary history is preserved with effective dates, and monthly payroll is generated as one atomic transaction.
+
+The Flask application sits on the same database and respects the same rules. HR/Admin users manage people, attendance, leave, salary and payroll; employees see only their own records. Security does not depend on a single layer: the browser, the application and MySQL each enforce their own checks, and three least-privilege MySQL accounts limit the damage if one layer fails. Testing was done at the database level (60 tests) and at the application level (55 tests), all passing, and a live server check found and fixed one real defect.
+
+### 20.1 Objectives and where they were achieved
+
+| No. | Objective | Where achieved |
+|---|---|---|
+| 1 | Normalized design up to 3NF | Seven tables, 3NF and BCNF (Section 11) |
+| 2 | Salary history; no duplicate attendance or payroll | Effective dates, unique keys, one open salary row (Section 13) |
+| 3 | Functions, procedures and triggers with error handling | 4 functions, 18 procedures, 12 triggers (Section 14) |
+| 4 | Atomic monthly payroll | `Generate_Payroll` (Sections 14 and 17) |
+| 5 | SQL reports | Eight reports (Section 15) |
+| 6 | Justified indexes with EXPLAIN evidence | Three indexes; up to 23.7 times faster (Section 15) |
+| 7 | Role-based access control | Three roles and accounts (Section 16) |
+| 8 | Protection against injection, weak passwords, CSRF and data leaks | Section 16 and the tests of Section 18 |
+| 9 | Transaction demonstration | COMMIT, ROLLBACK, SAVEPOINT (Section 17) |
+| 10 | Web application for both roles | 33 protected routes, Bootstrap 5 interface (Section 9) |
+| 11 | Honest testing | 60 and 55 tests with real results (Section 18) |
+
+### 20.2 Limitations
+
+- The income tax uses a simplified demonstration model, not a statutory calculator.
+- A weekday with no attendance record counts as loss of pay, so attendance must be complete before payroll is run.
+- The leave quota counts calendar days; company holidays are stored as attendance rows of status Holiday instead of in a calendar table.
+- Browser rendering and load behaviour were not tested automatically; the pages need internet access for the Bootstrap and Chart.js files.
+- Locking an account after five failed sign-ins can be misused to lock a known username.
+- Employee ownership relies on the application passing the signed-in user's id; MySQL has no row-level security.
+
+### 20.3 Learning outcomes
+
+The project practised ER modelling, normalization, constraint design, stored routines and triggers, transactions, indexing with execution plans, access control, secure web development and test design, and showed how a defect can hide behind tests that only count rows (the percent-sign problem of Section 18.4).
+
+---
+
+## 21. Future Scope
+
+**Product features**
+
+- E-mail or SMS notifications, and password reset by e-mail.
+- Biometric or geo-fenced check-in; a holiday calendar table instead of holiday attendance rows.
+- Leave balance carry-forward and multi-level approval through the reporting manager.
+- Tax slabs stored in a table, with employee declarations and old and new regimes.
+- Bank advice files, payslip PDFs sent by e-mail, an audit-log table and two-factor sign-in.
+- Employee document uploads (offer letter, proofs).
+
+**Security hardening**
+
+- IP-based rate limiting in addition to account locking.
+- A Content-Security-Policy header with self-hosted CSS and JavaScript.
+- TLS for the MySQL connection and a secrets manager instead of a `.env` file.
+- A dedicated low-privilege definer account for the stored routines.
+
+**Scalability**
+
+- Run behind gunicorn or waitress and a reverse proxy with HTTPS; increase the connection pool.
+- Use MySQL read replicas for reports; partition and archive the Attendance table by year.
+- Cache dashboard queries; run payroll as a background job for very large companies.
+- Offer a REST API and a single-page or mobile front end.
+
+---
+
+## 22. References
+
+1. Elmasri, R. and Navathe, S. B., *Fundamentals of Database Systems*, 7th edition, Pearson, 2016.
+2. Silberschatz, A., Korth, H. F. and Sudarshan, S., *Database System Concepts*, 7th edition, McGraw-Hill, 2019.
+3. Date, C. J., *An Introduction to Database Systems*, 8th edition, Pearson, 2003.
+4. Codd, E. F., A Relational Model of Data for Large Shared Data Banks, *Communications of the ACM*, 13(6), 1970.
+5. Oracle Corporation, *MySQL 8.0 Reference Manual*, https://dev.mysql.com/doc/refman/8.0/en/ (CHECK constraints, generated columns, stored routines, triggers, SIGNAL and error handling, transactions, EXPLAIN, roles and privileges).
+6. Oracle Corporation, *MySQL Connector/Python Developer Guide*, https://dev.mysql.com/doc/connector-python/en/
+7. Pallets Projects, *Flask Documentation*, https://flask.palletsprojects.com/
+8. Pallets Projects, *Werkzeug Documentation* (password hashing utilities), https://werkzeug.palletsprojects.com/
+9. *Flask-WTF Documentation* (CSRF protection), https://flask-wtf.readthedocs.io/
+10. Pallets Projects, *Jinja Documentation*, https://jinja.palletsprojects.com/
+11. OWASP Foundation, *Cheat Sheet Series*: SQL Injection Prevention, Password Storage, Cross-Site Request Forgery Prevention, Session Management, https://cheatsheetseries.owasp.org/
+12. *Bootstrap 5.3 Documentation*, https://getbootstrap.com/docs/5.3/
+13. *Chart.js Documentation*, https://www.chartjs.org/docs/
+14. *Mermaid Documentation*, https://mermaid.js.org/
+15. *pytest Documentation*, https://docs.pytest.org/
+16. Python Software Foundation, *Python 3 Documentation*, https://docs.python.org/3/
+
+[Add the date on which you accessed each web reference, and follow your college's citation style.]
+
+---
+
+## Appendix A: Thirty Viva Questions with Answers
+
+**1. What is a DBMS, and why was one used for SmartPay?**
+A DBMS is software that stores, retrieves and protects data for many users. SmartPay needs correct shared data: rules such as one attendance record per day or no negative salary are enforced in one place, transactions keep payroll consistent, and privileges control who can see what.
+
+**2. Why is a DBMS better than spreadsheets or plain files for payroll?**
+A DBMS reduces redundancy, enforces integrity constraints, allows safe concurrent use, supports transactions and recovery, and controls access by user and role. A spreadsheet allows duplicate rows, free editing, and gives everyone with the file access to all data.
+
+**3. What is an ER diagram? Name the entities of SmartPay.**
+An ER diagram shows entities, their attributes and the relationships between them with cardinalities. The entities are Department, Employee, User_Login, Salary, Leave_Request (the Leave entity), Attendance and Payroll.
+
+**4. Explain the cardinalities in SmartPay.**
+Department to Employee is 1:M. Employee to User_Login is 1:1. Employee to Attendance, Leave_Request, Salary and Payroll is 1:M, and Salary to Payroll is 1:M. Employee to Employee (manager) is a recursive 1:M, and the department head is an optional 1:1. There is no many-to-many relationship.
+
+**5. What are a primary key, candidate key, unique key and surrogate key?**
+A primary key uniquely identifies a row and cannot be NULL. A candidate key is any minimal set of attributes that could serve as the key, for example employee_code or email. A unique key is a constraint that forbids duplicates but allows NULL. A surrogate key is an artificial number such as employee_id that never changes. SmartPay uses surrogate primary keys and declares the natural candidates as UNIQUE.
+
+**6. What is a foreign key, and what is referential integrity?**
+A foreign key is a column that refers to the primary key of another table. Referential integrity guarantees that every reference is valid. For example, an Attendance row must refer to an existing employee, and an employee who has attendance cannot be deleted.
+
+**7. Which ON DELETE and ON UPDATE rules were used, and why?**
+ON UPDATE CASCADE is used everywhere because the keys are stable numbers. ON DELETE RESTRICT protects history (attendance, leave, salary, payroll). ON DELETE CASCADE is used only for User_Login, which is meaningless without its employee. ON DELETE SET NULL is used for optional references such as manager, department head and reviewer.
+
+**8. What is normalization? Explain 1NF, 2NF and 3NF with SmartPay examples.**
+Normalization removes redundancy and anomalies. 1NF: atomic values and no repeating groups, so many attendance days became one row per day in Attendance. 2NF: no attribute depends on part of a composite key, so employee_name was kept out of a table keyed by employee and date. 3NF: no non-key attribute depends on another non-key attribute, so department details live in Department and salary components live in Salary, not in Employee or Payroll.
+
+**9. What is a functional dependency? Give examples.**
+A functional dependency X → Y means that each value of X determines exactly one value of Y. Examples: employee_id → email, and (employee_id, pay_year, pay_month) → gross_salary. The dependencies decide the keys and the normal form of each table.
+
+**10. Is the schema in BCNF? Is there any deliberate redundancy?**
+Yes, in every table each determinant is a candidate key, so the schema is in BCNF. The one deliberate redundancy is that Payroll stores gross salary and deductions as a snapshot, because an issued payslip must not change if a salary row is corrected later. Net salary is not typed in; it is a generated column.
+
+**11. What are generated columns? Which ones are used?**
+A generated column is calculated by MySQL from other columns and cannot be written directly. SmartPay has five: Salary.is_current, Leave_Request.total_days, Attendance.is_late, Attendance.work_hours and Payroll.net_salary. They cannot become inconsistent with the columns they come from.
+
+**12. How is salary history kept?**
+Each Salary row has effective_from and effective_to. A revision closes the current row (end date = new date minus one day) and inserts a new open row in one transaction. The generated column is_current is 1 for an open row and NULL otherwise, and UNIQUE (employee_id, is_current) allows only one open row per employee, because a unique key accepts many NULLs.
+
+**13. How are duplicate attendance and duplicate payroll prevented?**
+Attendance has UNIQUE (employee_id, attendance_date), and a trigger gives a readable error first. Payroll has UNIQUE (employee_id, pay_year, pay_month), and Generate_Payroll skips employees who already have a payslip, so running it twice is safe.
+
+**14. What are CHECK constraints? Give examples. Which MySQL version is needed?**
+A CHECK constraint rejects rows that break a condition. Examples: basic_salary > 0, check-out later than check-in, and deductions not above gross salary. MySQL enforces CHECK constraints from version 8.0.16; earlier versions accept the syntax but ignore it.
+
+**15. What does DELIMITER do?**
+The MySQL client ends a statement at a semicolon. A stored routine contains semicolons inside its body, so DELIMITER temporarily changes the terminator (for example to $$) so that the whole routine is sent as one statement.
+
+**16. What is the difference between a stored procedure and a stored function?**
+A function returns one value and can be used inside a SELECT, for example Get_Net_Salary or Calculate_Attendance_Percentage. A procedure is run with CALL, can have IN and OUT parameters, can change data and can return result sets, for example Generate_Payroll or Approve_Leave.
+
+**17. What is a trigger? Why were BEFORE triggers used?**
+A trigger runs automatically when a row is inserted, updated or deleted. BEFORE triggers run before the row is stored, so they can reject invalid data with a clear message before any change is made. SmartPay uses them for duplicate attendance, time validation, overlapping leave, negative salary and payroll validation.
+
+**18. What are SIGNAL and SQLSTATE?**
+SIGNAL raises a user-defined error with an SQLSTATE and a message. SmartPay uses 23000 for duplicates, 22003 for out-of-range values, 22007 for invalid times, 28000 for not authorised and 45000 for general business-rule violations.
+
+**19. How is exception handling done in the procedures?**
+Procedures that change data declare an EXIT HANDLER FOR SQLEXCEPTION that runs ROLLBACK and then RESIGNAL, which re-raises the original error. The caller sees the real message, and no half-finished data remains.
+
+**20. Explain the ACID properties with a payroll example.**
+Atomicity: a payroll run creates all payslips or none. Consistency: constraints and triggers keep every committed state valid. Isolation: concurrent work does not interfere, using InnoDB row locks. Durability: committed payslips survive a crash.
+
+**21. Explain START TRANSACTION, COMMIT, ROLLBACK and SAVEPOINT with the project demonstration.**
+START TRANSACTION begins a unit of work, COMMIT makes it permanent, and ROLLBACK undoes it. A SAVEPOINT marks a point inside a transaction, and ROLLBACK TO that point undoes only later work. In the demonstration three attendance days were inserted with two savepoints, a duplicate failed, and after ROLLBACK TO sp_day1 only the first day was committed.
+
+**22. Why does Generate_Payroll roll back the whole run on any error? What is the implicit commit issue?**
+A partial payroll would leave some employees paid and others not. If one employee has no salary structure, the procedure raises an error, rolls back every payslip of that run and re-raises the error; the demonstration showed 12 rows before and 12 after. In MySQL, START TRANSACTION inside a procedure commits any transaction the caller already had open, so these procedures should not be called inside the caller's own open transaction.
+
+**23. What isolation level does InnoDB use, and why was autocommit turned on for pooled connections?**
+InnoDB's default is REPEATABLE READ. A pooled connection with autocommit off could keep an old snapshot open and show stale data, so the application connections run with autocommit on and use an explicit transaction only for multi-statement work.
+
+**24. What is an index? What is a covering index? Which indexes were created?**
+An index is a B-tree structure that lets the database find rows without scanning the whole table. A covering index holds every column a query needs, so the table is not read. SmartPay added idx_attendance_date_cover (attendance_date, employee_id, status, is_late), idx_payroll_period (pay_year, pay_month) and idx_leave_status_start (status, start_date).
+
+**25. What is the difference between EXPLAIN and EXPLAIN ANALYZE? What was observed?**
+EXPLAIN shows the plan the optimizer intends to use; EXPLAIN ANALYZE also runs the query and shows actual times and row counts. On the benchmark copy with 191,200 attendance rows, the monthly attendance query changed from a scan of every index entry to a covering range scan and went from 237 ms to 10 ms (about 24 times faster).
+
+**26. When should an index not be created?**
+When it gives no measurable gain, on columns with very few distinct values, or when it would slow frequent writes. In SmartPay the department expenditure and yearly payroll summary queries gained nothing from the payroll index, and employment status and payment status were not indexed.
+
+**27. What is RBAC, and how is it implemented in SmartPay?**
+Role-based access control gives permissions to roles instead of individual people. In MySQL there are three roles (role_hr_admin, role_employee, role_auth) assigned to three accounts with least-privilege grants. In Flask, the decorators login_required and hr_required protect every route, and an employee gets 403 on every HR route.
+
+**28. How do you make sure an employee can see only their own data?**
+The employee account has no table privileges and can only run eight self-service procedures. These procedures take the signed-in user's id and derive the employee from it; none accepts an employee id, so changing a URL or a request parameter cannot reach another person's record. The application takes the user id only from the server-side session.
+
+**29. What is SQL injection, and how is it prevented in this project?**
+SQL injection is an attack in which user input changes the meaning of a SQL statement. SmartPay prevents it by sending every value as a bound parameter, never building SQL text from input, using stored procedures with typed parameters, escaping wildcards in searches, and giving the accounts least privilege so that damage is limited. Five injection strings were tested against the login and the search box and all failed.
+
+**30. How are passwords protected? How do hashing and encryption differ, and what does the CSRF token do?**
+Passwords are stored as salted hashes (PBKDF2-SHA256 or scrypt through Werkzeug), so the original cannot be recovered and two equal passwords give different hashes. Encryption can be reversed with a key; hashing cannot. Login also locks an account after five failures. A CSRF token is a secret value in every form that the server checks, so another website cannot make a signed-in user's browser perform an action.
+
+---
+
+## Appendix B: Delivered Files
+
+| Folder or file | Contents |
+|---|---|
+| `database/` | `schema.sql`, `functions.sql`, `procedures.sql`, `triggers.sql`, `sample_data.sql`, `indexes.sql`, `security.sql`, `install_all.sql`, `reports.sql`, `transactions.sql` |
+| `app.py`, `config.py`, `db.py` | Application factory, settings, database layer |
+| `routes/` | `auth.py`, `hr.py` (23 routes), `employee.py` (7 routes) |
+| `utils/` | `decorators.py`, `errors.py`, `validators.py`, `reports.py` |
+| `templates/`, `static/` | 24 HTML templates, one stylesheet, one JavaScript file |
+| `tests/` | `conftest.py`, `test_app.py` (55 tests); `test_cases.md` (60 database tests) |
+| `README.md`, `requirements.txt`, `.env.example` | Installation, configuration and documentation |
+
+Size of the delivered code (counted): about 1,700 lines of Python, 780 lines of HTML templates, 70 lines of CSS and JavaScript, 720 lines of tests and 1,640 lines of SQL.
